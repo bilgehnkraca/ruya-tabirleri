@@ -3,8 +3,16 @@ const nextConfig = {
   staticPageGenerationTimeout: 1000,
   experimental: {
     outputFileTracingIncludes: {
-      '/sembol/[slug]': ['./content/symbols/**/*'],
-      '/api/search': ['./content/symbols/searchable-symbols.json'],
+      '/sembol/[slug]': ['./content/symbols-gz/**/*'],
+      '/api/search': ['./content/symbols-gz/searchable-symbols.json.gz'],
+    },
+    outputFileTracingExcludes: {
+      '*': [
+        './content/symbols/**/*',
+        './mobile/**/*',
+        './scratch/**/*',
+        './scripts/**/*',
+      ],
     },
   },
   async headers() {

@@ -39,6 +39,7 @@ next-env.d.ts
 content/symbols/slug-index.json
 content/symbols/symbols-light.json
 content/symbols/searchable-symbols.json
+content/symbols-gz/
 
 # google indexing api
 service-account.json

@@ -1,73 +1,93 @@
 import fs from 'fs';
 import path from 'path';
+import zlib from 'zlib';
 import { cache } from 'react';
 import { DreamSymbol } from './types';
 
-const symbolsBaseDir = path.join(process.cwd(), 'content', 'symbols');
-const indexFilePath = path.join(symbolsBaseDir, 'slug-index.json');
-const lightFilePath = path.join(symbolsBaseDir, 'symbols-light.json');
-const searchableFilePath = path.join(symbolsBaseDir, 'searchable-symbols.json');
+const symbolsGzDir = path.join(process.cwd(), 'content', 'symbols-gz');
+const lightGzPath = path.join(symbolsGzDir, 'symbols-light.json.gz');
+const searchableGzPath = path.join(symbolsGzDir, 'searchable-symbols.json.gz');
 
-let cachedSlugMap: Record<string, string> | null = null;
+const BUCKET_COUNT = 64;
+const MAX_CACHED_BUCKETS = 12;
+
+const bucketCache = new Map<number, Record<string, DreamSymbol>>();
 let cachedLightSymbols: { title: string; slug: string }[] | null = null;
 let cachedSearchableSymbols: DreamSymbol[] | null = null;
 let cachedKeywordMap: Map<string, { title: string; slug: string }> | null = null;
 let cachedKeywordRegex: RegExp | null = null;
 
-export const getSymbolBySlug = cache((slug: string): DreamSymbol | undefined => {
-  if (!cachedSlugMap) {
-    if (fs.existsSync(indexFilePath)) {
-      cachedSlugMap = JSON.parse(fs.readFileSync(indexFilePath, 'utf-8'));
-    } else {
-      return undefined;
-    }
+function getBucketIndex(slug: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < slug.length; i++) {
+    hash ^= slug.charCodeAt(i);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  return hash % BUCKET_COUNT;
+}
+
+function loadBucket(bucketIdx: number): Record<string, DreamSymbol> | null {
+  const existing = bucketCache.get(bucketIdx);
+  if (existing) {
+    // Refresh insertion order for lightweight LRU eviction
+    bucketCache.delete(bucketIdx);
+    bucketCache.set(bucketIdx, existing);
+    return existing;
   }
 
-  const relativePath = cachedSlugMap?.[slug];
-  if (!relativePath) return undefined;
+  const filePath = path.join(symbolsGzDir, `b-${String(bucketIdx).padStart(2, '0')}.json.gz`);
+  if (!fs.existsSync(filePath)) return null;
 
-  const fullPath = path.join(symbolsBaseDir, relativePath);
   try {
-    const fileContent = fs.readFileSync(fullPath, 'utf-8');
-    const parsed = JSON.parse(fileContent);
-    if (Array.isArray(parsed)) {
-      return parsed.find((s: DreamSymbol) => s.slug === slug);
+    const compressed = fs.readFileSync(filePath);
+    const parsed = JSON.parse(zlib.gunzipSync(compressed).toString('utf-8')) as Record<
+      string,
+      DreamSymbol
+    >;
+    if (bucketCache.size >= MAX_CACHED_BUCKETS) {
+      const oldestKey = bucketCache.keys().next().value;
+      if (oldestKey !== undefined) bucketCache.delete(oldestKey);
     }
-    if (parsed.slug === slug) return parsed;
+    bucketCache.set(bucketIdx, parsed);
+    return parsed;
   } catch (e) {
-    console.error(`Error reading symbol ${slug} from ${fullPath}:`, e);
+    console.error(`Error reading gzipped bucket ${bucketIdx}:`, e);
+    return null;
   }
-  return undefined;
+}
+
+export const getSymbolBySlug = cache((slug: string): DreamSymbol | undefined => {
+  if (!slug) return undefined;
+  const bucket = loadBucket(getBucketIndex(slug));
+  return bucket?.[slug];
 });
 
 export function getAllSymbols(): DreamSymbol[] {
-  // Returns searchable symbols which contain title, slug, category, shortDescription, 
-  // and truncated content (generalMeaning, religiousMeaning, psychologicalMeaning).
-  // This is safe to use for listings, sitemaps, and search, but NOT for full page renders.
   return getSearchableSymbols();
 }
 
 export function getSymbolsByCategory(category: string): DreamSymbol[] {
-  const allSearchable = getSearchableSymbols();
-  return allSearchable.filter((s) => s.category === category);
+  return getSearchableSymbols().filter((s) => s.category === category);
 }
 
 export function getAllCategories(): string[] {
-  const allSearchable = getSearchableSymbols();
-  const categories = new Set(allSearchable.map(s => s.category));
+  const categories = new Set(getSearchableSymbols().map((s) => s.category));
   return Array.from(categories);
 }
 
 export function getCachedSymbolsLight(): { title: string; slug: string }[] {
   if (!cachedLightSymbols) {
-    if (fs.existsSync(lightFilePath)) {
-      const rawLight = JSON.parse(fs.readFileSync(lightFilePath, 'utf-8'));
-      // Link to all symbols. Title length doesn't matter since RichTextWithLinks extracts the core keyword.
+    if (!fs.existsSync(lightGzPath)) return [];
+    try {
+      const rawLight = JSON.parse(
+        zlib.gunzipSync(fs.readFileSync(lightGzPath)).toString('utf-8')
+      );
       cachedLightSymbols = rawLight
         .filter((s: any) => s.title && s.title.length >= 3)
         .map((s: any) => ({ title: s.title, slug: s.slug }))
         .sort((a: any, b: any) => b.title.length - a.title.length);
-    } else {
+    } catch (e) {
+      console.error('Error reading symbols-light.json.gz:', e);
       return [];
     }
   }
@@ -154,9 +174,13 @@ export function getMatchingSymbolsForTexts(
 
 export function getSearchableSymbols(): DreamSymbol[] {
   if (!cachedSearchableSymbols) {
-    if (fs.existsSync(searchableFilePath)) {
-      cachedSearchableSymbols = JSON.parse(fs.readFileSync(searchableFilePath, 'utf-8'));
-    } else {
+    if (!fs.existsSync(searchableGzPath)) return [];
+    try {
+      cachedSearchableSymbols = JSON.parse(
+        zlib.gunzipSync(fs.readFileSync(searchableGzPath)).toString('utf-8')
+      );
+    } catch (e) {
+      console.error('Error reading searchable-symbols.json.gz:', e);
       return [];
     }
   }
