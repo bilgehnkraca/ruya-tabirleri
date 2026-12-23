@@ -19,18 +19,18 @@ function generateIndexes() {
   const searchableSymbols = [];
 
   const rootFiles = fs.readdirSync(symbolsBaseDir, { withFileTypes: true })
-    .filter(dirent => !dirent.isDirectory() && dirent.name.endsWith('.json') && !['slug-index.json', 'symbols-light.json', 'searchable-symbols.json'].includes(dirent.name))
+    .filter(dirent => !dirent.isDirectory() && !dirent.name.startsWith('._') && dirent.name.endsWith('.json') && !['slug-index.json', 'symbols-light.json', 'searchable-symbols.json'].includes(dirent.name))
     .map(dirent => dirent.name);
 
   const subDirs = fs.readdirSync(symbolsBaseDir, { withFileTypes: true })
-    .filter(dirent => dirent.isDirectory())
+    .filter(dirent => dirent.isDirectory() && !dirent.name.startsWith('._'))
     .map(dirent => dirent.name);
 
   const allJsonFiles = [...rootFiles];
   for (const dirName of subDirs) {
     const dirPath = path.join(symbolsBaseDir, dirName);
     const files = fs.readdirSync(dirPath)
-      .filter(f => f.endsWith('.json'))
+      .filter(f => !f.startsWith('._') && f.endsWith('.json'))
       .map(f => path.join(dirName, f));
     allJsonFiles.push(...files);
   }

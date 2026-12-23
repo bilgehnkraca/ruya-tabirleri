@@ -37,8 +37,6 @@ export async function POST(request: NextRequest) {
     }
 
     const genAI = new GoogleGenerativeAI(GEMINI_API_KEY);
-    const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
-
     const chatContext = Array.isArray(chatHistory)
       ? chatHistory
           .slice(-10) // Son 10 mesajı context olarak al (token tasarrufu)
@@ -50,8 +48,22 @@ export async function POST(request: NextRequest) {
 
     const prompt = `${SYSTEM_PROMPT}\n\nGeçmiş Sohbet:\n${chatContext}\n\nKullanıcı Yeni Mesaj: ${userMessage}\nSırdaş:`;
 
-    const result = await model.generateContent(prompt);
-    const text = result.response.text();
+    let text = '';
+    let lastError: unknown;
+    for (const modelName of ['gemini-2.5-flash', 'gemini-2.0-flash']) {
+      try {
+        const model = genAI.getGenerativeModel({ model: modelName });
+        const result = await model.generateContent(prompt);
+        text = result.response.text();
+        if (text) break;
+      } catch (err) {
+        lastError = err;
+      }
+    }
+
+    if (!text) {
+      throw lastError || new Error('AI yanıtı alınamadı.');
+    }
 
     return NextResponse.json({ reply: text });
   } catch (error) {

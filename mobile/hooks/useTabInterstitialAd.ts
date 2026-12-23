@@ -1,54 +1,79 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useCallback } from 'react';
 import { InterstitialAd, AdEventType, TestIds } from 'react-native-google-mobile-ads';
 import { useFocusEffect } from 'expo-router';
+import { getTrackingGranted, useProStatus } from '../utils/proStatus';
 
 const adUnitId = __DEV__ ? TestIds.INTERSTITIAL : (process.env.EXPO_PUBLIC_ADMOB_INTERSTITIAL_ID || '');
 
-// Create a singleton ad instance to avoid reloading issues across tabs
-const interstitial = InterstitialAd.createForAdRequest(adUnitId, {
-  requestNonPersonalizedAdsOnly: true,
-});
-
 export function useTabInterstitialAd() {
-  const [loaded, setLoaded] = useState(false);
+  const { isPro, isLoading } = useProStatus();
+  const interstitialRef = useRef<InterstitialAd | null>(null);
+  const loadedRef = useRef(false);
+  const isProRef = useRef(isPro);
 
   useEffect(() => {
-    const unsubscribeLoaded = interstitial.addAdEventListener(AdEventType.LOADED, () => {
-      setLoaded(true);
-    });
+    isProRef.current = isPro;
+  }, [isPro]);
 
-    const unsubscribeClosed = interstitial.addAdEventListener(AdEventType.CLOSED, () => {
-      setLoaded(false);
-      // Reklam kapandığında bir sonrakine hazırlık için yenisini yükle
-      interstitial.load();
-    });
-
-    const unsubscribeError = interstitial.addAdEventListener(AdEventType.ERROR, (error) => {
-      console.log('AdMob Interstitial Error:', error);
-      setLoaded(false);
-    });
-
-    // İlk yüklemeyi başlat
-    if (!interstitial.loaded) {
-      interstitial.load();
-    } else {
-      setLoaded(true);
+  useEffect(() => {
+    if (isLoading || isPro || !adUnitId) {
+      loadedRef.current = false;
+      interstitialRef.current = null;
+      return;
     }
 
+    let cancelled = false;
+    let unsubscribeLoaded: (() => void) | undefined;
+    let unsubscribeClosed: (() => void) | undefined;
+    let unsubscribeError: (() => void) | undefined;
+
+    (async () => {
+      const trackingGranted = await getTrackingGranted();
+      if (cancelled || isProRef.current) return;
+
+      const ad = InterstitialAd.createForAdRequest(adUnitId, {
+        requestNonPersonalizedAdsOnly: !trackingGranted,
+      });
+      interstitialRef.current = ad;
+
+      unsubscribeLoaded = ad.addAdEventListener(AdEventType.LOADED, () => {
+        loadedRef.current = true;
+      });
+
+      unsubscribeClosed = ad.addAdEventListener(AdEventType.CLOSED, () => {
+        loadedRef.current = false;
+        if (!isProRef.current) {
+          ad.load();
+        }
+      });
+
+      unsubscribeError = ad.addAdEventListener(AdEventType.ERROR, (error) => {
+        console.log('AdMob Interstitial Error:', error);
+        loadedRef.current = false;
+      });
+
+      if (!ad.loaded) {
+        ad.load();
+      } else {
+        loadedRef.current = true;
+      }
+    })();
+
     return () => {
-      unsubscribeLoaded();
-      unsubscribeClosed();
-      unsubscribeError();
+      cancelled = true;
+      unsubscribeLoaded?.();
+      unsubscribeClosed?.();
+      unsubscribeError?.();
     };
-  }, []);
+  }, [isLoading, isPro]);
 
   useFocusEffect(
     useCallback(() => {
-      // Sekme her odaklandığında, reklam hazırsa (loaded) SADECE BİR KERE göster.
-      // Dependency array boş olduğu için arkada state değişince bu kod tekrar çalışmaz.
-      if (interstitial.loaded) {
-        interstitial.show().catch(e => console.log('Ad show error:', e));
+      if (isProRef.current) return;
+      const ad = interstitialRef.current;
+      if (ad && (ad.loaded || loadedRef.current)) {
+        ad.show().catch(e => console.log('Ad show error:', e));
       }
-    }, []) 
+    }, [])
   );
 }

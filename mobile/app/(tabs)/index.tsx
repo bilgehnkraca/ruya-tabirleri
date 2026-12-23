@@ -1,18 +1,27 @@
-import React, { useState, useEffect } from 'react';
-import { StyleSheet, View, Text, TouchableOpacity, ScrollView, Dimensions } from 'react-native';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+  StyleSheet,
+  View,
+  Text,
+  TouchableOpacity,
+  ScrollView,
+  Dimensions,
+} from 'react-native';
 import { FontAwesome5 } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useFocusEffect, useRouter } from 'expo-router';
 import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getDailyContent } from '../../utils/dailyContent';
+import { getAllMobileDreams, getPopularDreams } from '../../utils/dreamData';
+import { getJournalEntries } from '../../utils/dreamJournal';
 import AdBanner from '../../components/AdBanner';
 import { useTabInterstitialAd } from '../../hooks/useTabInterstitialAd';
-import PartnerAd from '../../components/PartnerAd';
 
 const EMERALD = '#10b981';
 const GOLD = '#fbbf24';
 const BLACK = '#000000';
-const DARK_GRAY = '#111111';
+const PURPLE = '#8b5cf6';
 const { width } = Dimensions.get('window');
 
 const prayerOrder = [
@@ -21,20 +30,35 @@ const prayerOrder = [
   { key: 'Dhuhr', name: 'ÖĞLE' },
   { key: 'Asr', name: 'İKİNDİ' },
   { key: 'Maghrib', name: 'AKŞAM' },
-  { key: 'Isha', name: 'YATSI' }
+  { key: 'Isha', name: 'YATSI' },
 ];
 
 export default function DashboardScreen() {
   const router = useRouter();
-  
   useTabInterstitialAd();
 
   const daily = getDailyContent();
+  const popularDreams = useMemo(() => getPopularDreams(), []);
+  const totalSymbols = useMemo(() => getAllMobileDreams().length, []);
+
   const [timeLeft, setTimeLeft] = useState<string>('--:--:--');
   const [nextPrayerName, setNextPrayerName] = useState<string>('Hesaplanıyor...');
   const [locationName, setLocationName] = useState<string>('Konum Aranıyor...');
   const [targetDate, setTargetDate] = useState<Date | null>(null);
-  
+  const [journalCount, setJournalCount] = useState(0);
+
+  useFocusEffect(
+    useCallback(() => {
+      let mounted = true;
+      getJournalEntries().then((entries) => {
+        if (mounted) setJournalCount(entries.length);
+      });
+      return () => {
+        mounted = false;
+      };
+    }, [])
+  );
+
   useEffect(() => {
     const checkOnboarding = async () => {
       const hasSeen = await AsyncStorage.getItem('@has_seen_onboarding');
@@ -44,83 +68,10 @@ export default function DashboardScreen() {
     };
     checkOnboarding();
 
-    const initPrayerTimes = async () => {
-      // FIX #8: AsyncStorage cache — aynı gün tekrar API çağrısı yapılmasın
-      const today = new Date().toDateString();
-      const CACHE_KEY = '@prayer_times_cache';
-      try {
-        const cached = await AsyncStorage.getItem(CACHE_KEY);
-        if (cached) {
-          const parsed = JSON.parse(cached);
-          if (parsed.date === today) {
-            // Cache geçerli — API'ye gitme
-            setLocationName(parsed.city || 'İstanbul');
-            const { timingsToday, timingsTomorrow, lat, lon } = parsed;
-            processTimings(timingsToday, timingsTomorrow);
-            return;
-          }
-        }
-      } catch (e) {
-        console.warn('Cache okuma hatası:', e);
-      }
-      let lat = 41.0082;
-      let lon = 28.9784;
-      let city = 'İstanbul';
-
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status === 'granted') {
-        try {
-          const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-          lat = loc.coords.latitude;
-          lon = loc.coords.longitude;
-          const geocode = await Location.reverseGeocodeAsync({ latitude: lat, longitude: lon });
-          if (geocode.length > 0) {
-            city = geocode[0].city || geocode[0].region || geocode[0].subregion || 'Bulunduğunuz Konum';
-          }
-        } catch (e) {
-          console.log("Konum alınamadı, İstanbul kullanılacak.");
-        }
-      }
-      setLocationName(city);
-
-      try {
-        const today = new Date().toDateString();
-        const CACHE_KEY = '@prayer_times_cache';
-        const todayStr = `${new Date().getDate()}-${new Date().getMonth() + 1}-${new Date().getFullYear()}`;
-        const tomorrow = new Date();
-        tomorrow.setDate(tomorrow.getDate() + 1);
-        const tomorrowStr = `${tomorrow.getDate()}-${tomorrow.getMonth() + 1}-${tomorrow.getFullYear()}`;
-
-        const [resToday, resTomorrow] = await Promise.all([
-          fetch(`https://api.aladhan.com/v1/timings/${todayStr}?latitude=${lat}&longitude=${lon}&method=13`),
-          fetch(`https://api.aladhan.com/v1/timings/${tomorrowStr}?latitude=${lat}&longitude=${lon}&method=13`)
-        ]);
-
-        const dataToday = await resToday.json();
-        const dataTomorrow = await resTomorrow.json();
-        
-        const timingsToday = dataToday.data.timings;
-        const timingsTomorrow = dataTomorrow.data.timings;
-
-        // Cache'e kaydet
-        await AsyncStorage.setItem(CACHE_KEY, JSON.stringify({
-          date: today,
-          city,
-          timingsToday,
-          timingsTomorrow,
-          lat,
-          lon,
-        }));
-
-        processTimings(timingsToday, timingsTomorrow);
-
-      } catch (error) {
-        console.error("Vakitler çekilemedi:", error);
-      }
-    };
-
-    // FIX #8: Vaktleri işle (hem cache hem canlı API için ortak fonksiyon)
-    const processTimings = (timingsToday: Record<string, string>, timingsTomorrow: Record<string, string>) => {
+    const processTimings = (
+      timingsToday: Record<string, string>,
+      timingsTomorrow: Record<string, string>
+    ) => {
       const now = new Date();
       let nextPName = '';
       let nextPTime = new Date();
@@ -153,16 +104,87 @@ export default function DashboardScreen() {
       setTargetDate(nextPTime);
     };
 
+    const initPrayerTimes = async () => {
+      const today = new Date().toDateString();
+      const CACHE_KEY = '@prayer_times_cache';
+      try {
+        const cached = await AsyncStorage.getItem(CACHE_KEY);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (parsed.date === today) {
+            setLocationName(parsed.city || 'İstanbul');
+            processTimings(parsed.timingsToday, parsed.timingsTomorrow);
+            return;
+          }
+        }
+      } catch (e) {
+        console.warn('Cache okuma hatası:', e);
+      }
+
+      let lat = 41.0082;
+      let lon = 28.9784;
+      let city = 'İstanbul';
+
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status === 'granted') {
+        try {
+          const loc = await Location.getCurrentPositionAsync({
+            accuracy: Location.Accuracy.Balanced,
+          });
+          lat = loc.coords.latitude;
+          lon = loc.coords.longitude;
+          const geocode = await Location.reverseGeocodeAsync({
+            latitude: lat,
+            longitude: lon,
+          });
+          if (geocode.length > 0) {
+            city =
+              geocode[0].city ||
+              geocode[0].region ||
+              geocode[0].subregion ||
+              'Bulunduğunuz Konum';
+          }
+        } catch {
+          console.log('Konum alınamadı, İstanbul kullanılacak.');
+        }
+      }
+      setLocationName(city);
+
+      try {
+        const todayStr = `${new Date().getDate()}-${new Date().getMonth() + 1}-${new Date().getFullYear()}`;
+        const tomorrow = new Date();
+        tomorrow.setDate(tomorrow.getDate() + 1);
+        const tomorrowStr = `${tomorrow.getDate()}-${tomorrow.getMonth() + 1}-${tomorrow.getFullYear()}`;
+
+        const [resToday, resTomorrow] = await Promise.all([
+          fetch(`https://api.aladhan.com/v1/timings/${todayStr}?latitude=${lat}&longitude=${lon}&method=13`),
+          fetch(`https://api.aladhan.com/v1/timings/${tomorrowStr}?latitude=${lat}&longitude=${lon}&method=13`),
+        ]);
+
+        const dataToday = await resToday.json();
+        const dataTomorrow = await resTomorrow.json();
+        const timingsToday = dataToday.data.timings;
+        const timingsTomorrow = dataTomorrow.data.timings;
+
+        await AsyncStorage.setItem(
+          CACHE_KEY,
+          JSON.stringify({ date: today, city, timingsToday, timingsTomorrow, lat, lon })
+        );
+
+        processTimings(timingsToday, timingsTomorrow);
+      } catch (error) {
+        console.error('Vakitler çekilemedi:', error);
+      }
+    };
+
     initPrayerTimes();
   }, []);
 
   useEffect(() => {
     if (!targetDate) return;
-
     const timer = setInterval(() => {
       const now = new Date();
       const diff = targetDate.getTime() - now.getTime();
-      
       if (diff <= 0) {
         setTimeLeft('00:00:00');
       } else {
@@ -174,18 +196,22 @@ export default function DashboardScreen() {
         );
       }
     }, 1000);
-
     return () => clearInterval(timer);
   }, [targetDate]);
 
   return (
-    <ScrollView style={styles.container}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.scrollContent}
+      showsVerticalScrollIndicator={false}
+    >
+      {/* Top Bar */}
       <View style={styles.header}>
         <View style={styles.locationContainer}>
           <FontAwesome5 name="map-marker-alt" size={14} color={GOLD} />
           <Text style={styles.locationText}>{locationName}</Text>
         </View>
-        <TouchableOpacity 
+        <TouchableOpacity
           style={styles.proButton}
           onPress={() => router.push('/premium')}
         >
@@ -194,103 +220,183 @@ export default function DashboardScreen() {
         </TouchableOpacity>
       </View>
 
-      <View style={styles.widgetContainer}>
-        <View style={styles.widgetGlow} />
-        <Text style={styles.widgetTitle}>Sıradaki Vakit: {nextPrayerName}</Text>
-        <Text style={styles.widgetTime}>{timeLeft}</Text>
-        <View style={styles.locationBadge}>
-          <FontAwesome5 name="map-marker-alt" size={10} color="#a7f3d0" />
-          <Text style={styles.widgetSubtitle}>{locationName} için ezan vaktine kalan süre</Text>
+      {/* Hero: Sırdaş Rüya Rehberi */}
+      <LinearGradient
+        colors={['#251347', '#131026', '#0c0c12']}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={styles.dreamHero}
+      >
+        <View style={styles.heroHeaderRow}>
+          <View>
+            <Text style={styles.heroBadge}>SIRDAŞ RÜYA REHBERİ</Text>
+            <Text style={styles.heroTitle}>Rüyanı Anlamlandır</Text>
+          </View>
+          <View style={styles.heroMoonBox}>
+            <FontAwesome5 name="moon" size={22} color={GOLD} />
+          </View>
         </View>
 
-        <TouchableOpacity 
-          style={styles.prayerModeButton} 
-          onPress={() => router.push('/prayer-mode')}
-          activeOpacity={0.7}
+        <TouchableOpacity
+          style={styles.searchBarFake}
+          activeOpacity={0.85}
+          onPress={() => router.push('/dictionary')}
         >
-          <FontAwesome5 name="moon" size={14} color="#000" />
-          <Text style={styles.prayerModeText}>Cami Moduna Geç</Text>
+          <FontAwesome5 name="search" size={14} color={GOLD} style={{ marginRight: 10 }} />
+          <Text style={styles.searchBarFakeText}>
+            Rüyada ne gördün? {totalSymbols}+ sembolde ara...
+          </Text>
+        </TouchableOpacity>
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.popularRow}
+        >
+          {popularDreams.map((dream) => (
+            <TouchableOpacity
+              key={dream.slug}
+              style={styles.popularChip}
+              onPress={() => router.push(`/dream/${dream.slug}`)}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.popularChipText}>{dream.name}</Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+
+        <View style={styles.heroActionsRow}>
+          <TouchableOpacity
+            style={styles.heroJournalBtn}
+            onPress={() => router.push('/dream-journal')}
+            activeOpacity={0.85}
+          >
+            <FontAwesome5 name="book" size={14} color={GOLD} style={{ marginRight: 8 }} />
+            <Text style={styles.heroJournalBtnText}>
+              Rüya Günlüğüm{journalCount > 0 ? ` (${journalCount})` : ''}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.heroAiBtn}
+            onPress={() => router.push('/ai-assistant')}
+            activeOpacity={0.85}
+          >
+            <FontAwesome5 name="magic" size={14} color={BLACK} style={{ marginRight: 8 }} />
+            <Text style={styles.heroAiBtnText}>Sırdaş AI&apos;a Sor</Text>
+          </TouchableOpacity>
+        </View>
+      </LinearGradient>
+
+      {/* Compact Prayer Time Card */}
+      <View style={styles.prayerCard}>
+        <View style={styles.prayerLeft}>
+          <Text style={styles.prayerLabel}>Sıradaki Vakit: {nextPrayerName}</Text>
+          <Text style={styles.prayerTime}>{timeLeft}</Text>
+          <Text style={styles.prayerCity}>{locationName} için kalan süre</Text>
+        </View>
+        <TouchableOpacity
+          style={styles.prayerModeButton}
+          onPress={() => router.push('/prayer-mode')}
+          activeOpacity={0.75}
+        >
+          <FontAwesome5 name="mosque" size={13} color={BLACK} style={{ marginRight: 6 }} />
+          <Text style={styles.prayerModeText}>Cami Modu</Text>
         </TouchableOpacity>
       </View>
 
+      {/* Daily Ayah & Hadith */}
       <View style={styles.ayahContainer}>
         <Text style={styles.ayahTitle}>Günün Ayeti</Text>
-        <Text style={styles.ayahText}>"{daily.ayah.text}"</Text>
+        <Text style={styles.ayahText}>&ldquo;{daily.ayah.text}&rdquo;</Text>
         <Text style={styles.ayahRef}>- {daily.ayah.ref}</Text>
       </View>
-      
-      <View style={[styles.ayahContainer, { borderColor: GOLD, backgroundColor: 'rgba(251, 191, 36, 0.05)' }]}>
+
+      <View
+        style={[
+          styles.ayahContainer,
+          { borderColor: 'rgba(251, 191, 36, 0.4)', backgroundColor: 'rgba(251, 191, 36, 0.05)' },
+        ]}
+      >
         <Text style={[styles.ayahTitle, { color: EMERALD }]}>Günün Hadisi</Text>
-        <Text style={styles.ayahText}>"{daily.hadith.text}"</Text>
+        <Text style={styles.ayahText}>&ldquo;{daily.hadith.text}&rdquo;</Text>
         <Text style={[styles.ayahRef, { color: '#9ca3af' }]}>- {daily.hadith.ref}</Text>
       </View>
 
-      <Text style={styles.sectionTitle}>Uygulamalar</Text>
-      
+      <Text style={styles.sectionTitle}>Araçlar</Text>
+
       <View style={styles.grid}>
         <TouchableOpacity style={styles.card} onPress={() => router.push('/dictionary')} activeOpacity={0.7}>
-          <FontAwesome5 name="book-open" size={32} color={EMERALD} />
+          <FontAwesome5 name="book-open" size={26} color={GOLD} />
           <Text style={styles.cardText}>Rüya Sözlüğü</Text>
         </TouchableOpacity>
-        
+
+        <TouchableOpacity style={styles.card} onPress={() => router.push('/dream-journal')} activeOpacity={0.7}>
+          <FontAwesome5 name="book" size={26} color={PURPLE} />
+          <Text style={styles.cardText}>Rüya Günlüğü</Text>
+        </TouchableOpacity>
+
         <TouchableOpacity style={styles.card} onPress={() => router.push('/zikirmatik')} activeOpacity={0.7}>
-          <FontAwesome5 name="fingerprint" size={32} color={GOLD} />
+          <FontAwesome5 name="fingerprint" size={26} color={GOLD} />
           <Text style={styles.cardText}>Zikirmatik</Text>
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.card} onPress={() => router.push('/imsakiye')} activeOpacity={0.7}>
-          <FontAwesome5 name="clock" size={32} color={EMERALD} />
+          <FontAwesome5 name="clock" size={26} color={EMERALD} />
           <Text style={styles.cardText}>İmsakiye</Text>
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.card} onPress={() => router.push('/qibla')} activeOpacity={0.7}>
-          <FontAwesome5 name="compass" size={32} color={GOLD} />
+          <FontAwesome5 name="compass" size={26} color={GOLD} />
           <Text style={styles.cardText}>Kıble Pusulası</Text>
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.card} onPress={() => router.push('/esma')} activeOpacity={0.7}>
-          <FontAwesome5 name="heart" size={32} color={EMERALD} />
-          <Text style={styles.cardText}>Esma'ül Hüsna</Text>
+          <FontAwesome5 name="heart" size={26} color={EMERALD} />
+          <Text style={styles.cardText}>Esma&apos;ül Hüsna</Text>
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.card} onPress={() => router.push('/quran')} activeOpacity={0.7}>
-          <FontAwesome5 name="quran" size={32} color={GOLD} />
-          <Text style={styles.cardText}>Kur'an-ı Kerim</Text>
+          <FontAwesome5 name="quran" size={26} color={GOLD} />
+          <Text style={styles.cardText}>Kur&apos;an-ı Kerim</Text>
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.card} onPress={() => router.push('/habits')} activeOpacity={0.7}>
-          <FontAwesome5 name="fire" size={32} color={EMERALD} />
+          <FontAwesome5 name="fire" size={26} color={EMERALD} />
           <Text style={styles.cardText}>Görevler</Text>
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.card} onPress={() => router.push('/kaza')} activeOpacity={0.7}>
-          <FontAwesome5 name="clipboard-list" size={32} color={GOLD} />
+          <FontAwesome5 name="clipboard-list" size={26} color={GOLD} />
           <Text style={styles.cardText}>Kaza Takibi</Text>
         </TouchableOpacity>
       </View>
 
-      {/* Partner Reklam (Native Görünümlü) */}
-      <PartnerAd />
-
-      <View style={{ marginTop: 20 }}>
+      <View style={{ marginTop: 12 }}>
         <AdBanner />
       </View>
     </ScrollView>
   );
 }
 
+const CARD_GAP = 10;
+const CARD_WIDTH = (width - 32 - CARD_GAP * 2) / 3;
+
 const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: BLACK,
+  },
+  scrollContent: {
     padding: 16,
+    paddingBottom: 110,
   },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 20,
-    paddingHorizontal: 4,
+    marginBottom: 16,
+    paddingHorizontal: 2,
   },
   locationContainer: {
     flexDirection: 'row',
@@ -300,7 +406,7 @@ const styles = StyleSheet.create({
     color: '#fff',
     marginLeft: 8,
     fontSize: 14,
-    fontWeight: '500',
+    fontWeight: '600',
   },
   proButton: {
     flexDirection: 'row',
@@ -309,11 +415,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 16,
-    shadowColor: GOLD,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.4,
-    shadowRadius: 4,
-    elevation: 4,
   },
   proButtonText: {
     color: BLACK,
@@ -321,141 +422,206 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     letterSpacing: 1,
   },
-  widgetContainer: {
-    backgroundColor: 'rgba(16, 185, 129, 0.08)',
+  dreamHero: {
     borderRadius: 24,
-    padding: 28,
-    alignItems: 'center',
-    marginBottom: 24,
-    borderWidth: 1,
-    borderColor: 'rgba(16, 185, 129, 0.3)',
-    shadowColor: EMERALD,
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.15,
-    shadowRadius: 20,
-    elevation: 10,
-    position: 'relative',
-    overflow: 'hidden',
-  },
-  widgetGlow: {
-    position: 'absolute',
-    top: -50,
-    width: 200,
-    height: 100,
-    backgroundColor: EMERALD,
-    opacity: 0.1,
-    borderRadius: 100,
-    transform: [{ scaleX: 2 }],
-  },
-  widgetTitle: {
-    color: EMERALD,
-    fontSize: 18,
-    fontWeight: '700',
-    marginBottom: 12,
-    letterSpacing: 1,
-  },
-  widgetTime: {
-    color: GOLD,
-    fontSize: 54,
-    fontWeight: '900',
+    padding: 18,
     marginBottom: 16,
-    fontVariant: ['tabular-nums'],
-    textShadowColor: 'rgba(251, 191, 36, 0.3)',
-    textShadowOffset: { width: 0, height: 2 },
-    textShadowRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(139, 92, 246, 0.45)',
   },
-  locationBadge: {
+  heroHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 14,
+  },
+  heroBadge: {
+    color: GOLD,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+    marginBottom: 4,
+  },
+  heroTitle: {
+    color: '#fff',
+    fontSize: 24,
+    fontWeight: '800',
+  },
+  heroMoonBox: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: 'rgba(251, 191, 36, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(251, 191, 36, 0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  searchBarFake: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(0,0,0,0.4)',
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    borderWidth: 1,
+    borderColor: 'rgba(251, 191, 36, 0.3)',
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    height: 46,
+    marginBottom: 12,
+  },
+  searchBarFakeText: {
+    color: '#d1d5db',
+    fontSize: 14,
+  },
+  popularRow: {
+    gap: 8,
+    paddingBottom: 14,
+  },
+  popularChip: {
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
     paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: 12,
-    gap: 6,
-    marginBottom: 20,
+    borderRadius: 14,
+  },
+  popularChipText: {
+    color: '#f3f4f6',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  heroActionsRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  heroJournalBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: 44,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(251, 191, 36, 0.45)',
+    backgroundColor: 'rgba(251, 191, 36, 0.1)',
+  },
+  heroJournalBtnText: {
+    color: GOLD,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  heroAiBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: GOLD,
+  },
+  heroAiBtnText: {
+    color: BLACK,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  prayerCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(16, 185, 129, 0.08)',
+    borderRadius: 20,
+    padding: 18,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.3)',
+  },
+  prayerLeft: {
+    flex: 1,
+    paddingRight: 12,
+  },
+  prayerLabel: {
+    color: EMERALD,
+    fontSize: 13,
+    fontWeight: '700',
+    marginBottom: 4,
+  },
+  prayerTime: {
+    color: GOLD,
+    fontSize: 30,
+    fontWeight: '800',
+    letterSpacing: 1,
+  },
+  prayerCity: {
+    color: '#9ca3af',
+    fontSize: 11,
+    marginTop: 2,
   },
   prayerModeButton: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: GOLD,
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     paddingVertical: 10,
-    borderRadius: 20,
-    gap: 8,
-    shadowColor: GOLD,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 6,
-    elevation: 4,
+    borderRadius: 16,
   },
   prayerModeText: {
-    color: '#000',
-    fontWeight: 'bold',
-    fontSize: 14,
-  },
-  widgetSubtitle: {
-    color: '#a7f3d0',
+    color: BLACK,
     fontSize: 12,
-    fontWeight: '500',
+    fontWeight: 'bold',
   },
   ayahContainer: {
-    backgroundColor: '#064e3b', 
-    borderRadius: 20,
-    padding: 20,
-    marginBottom: 20,
+    backgroundColor: 'rgba(16, 185, 129, 0.06)',
+    borderRadius: 18,
+    padding: 16,
+    marginBottom: 12,
     borderWidth: 1,
-    borderColor: EMERALD,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 5,
+    borderColor: 'rgba(16, 185, 129, 0.3)',
   },
   ayahTitle: {
     color: GOLD,
-    fontSize: 15,
-    fontWeight: 'bold',
-    marginBottom: 12,
-    letterSpacing: 0.5,
+    fontSize: 13,
+    fontWeight: '700',
+    marginBottom: 6,
   },
   ayahText: {
-    color: '#fff',
-    fontSize: 16,
+    color: '#f3f4f6',
+    fontSize: 14,
+    lineHeight: 21,
     fontStyle: 'italic',
-    lineHeight: 26,
-    marginBottom: 16,
   },
   ayahRef: {
-    color: '#a7f3d0',
-    fontSize: 13,
+    color: '#9ca3af',
+    fontSize: 11,
     textAlign: 'right',
-    fontWeight: '500',
+    marginTop: 6,
   },
   sectionTitle: {
     color: '#fff',
-    fontSize: 22,
-    fontWeight: 'bold',
-    marginBottom: 16,
+    fontSize: 18,
+    fontWeight: '800',
     marginTop: 8,
+    marginBottom: 12,
   },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    paddingBottom: 40,
+    gap: CARD_GAP,
   },
   card: {
-    width: (width - 48) / 2,
-    backgroundColor: 'rgba(17, 17, 17, 0.8)',
-    borderRadius: 20,
-    padding: 24,
+    width: CARD_WIDTH,
+    backgroundColor: '#111118',
+    borderRadius: 16,
+    paddingVertical: 18,
+    paddingHorizontal: 8,
     alignItems: 'center',
-    marginBottom: 16,
+    justifyContent: 'center',
     borderWidth: 1,
-    borderColor: '#222',
+    borderColor: '#232333',
   },
   cardText: {
-    color: '#fff',
-    marginTop: 14,
+    color: '#e5e7eb',
+    fontSize: 12,
     fontWeight: '600',
-  }
+    marginTop: 10,
+    textAlign: 'center',
+  },
 });

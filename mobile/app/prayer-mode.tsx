@@ -3,20 +3,33 @@ import { StyleSheet, View, Text, TouchableOpacity, Switch, Dimensions, Animated 
 import { useRouter } from 'expo-router';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useProStatus } from '../utils/proStatus';
 
 const { width } = Dimensions.get('window');
 const EMERALD = '#10b981';
 const GOLD = '#fbbf24';
 const BLACK = '#000000';
 const DARK_GRAY = '#111111';
+const AUTO_REMINDER_KEY = '@prayer_mode_auto_reminder';
 
 export default function PrayerModeScreen() {
   const router = useRouter();
+  const { isPro } = useProStatus();
   const [isManualActive, setIsManualActive] = useState(false);
+  const [isAutoReminderEnabled, setIsAutoReminderEnabled] = useState(false);
   const [timeLeft, setTimeLeft] = useState(45 * 60); // 45 minutes in seconds
   const [pulseAnim] = useState(new Animated.Value(1));
   const audioRef = useRef<any>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    AsyncStorage.getItem(AUTO_REMINDER_KEY)
+      .then(val => {
+        if (val === 'true') setIsAutoReminderEnabled(true);
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -31,9 +44,18 @@ export default function PrayerModeScreen() {
     return () => clearInterval(timer);
   }, [isManualActive, timeLeft]);
 
-  const toggleProSwitch = () => {
-    // Ücretsiz kullanıcı şalteri açmaya çalıştığında anında Paywall'a gönderilir.
-    router.push('/premium');
+  const toggleProSwitch = async (nextValue: boolean) => {
+    if (!isPro) {
+      // Ücretsiz kullanıcı şalteri açmaya çalıştığında Paywall'a yönlendirilir.
+      router.push('/premium');
+      return;
+    }
+    setIsAutoReminderEnabled(nextValue);
+    try {
+      await AsyncStorage.setItem(AUTO_REMINDER_KEY, nextValue ? 'true' : 'false');
+    } catch {
+      // Ignore persistence error
+    }
   };
 
   const formatTime = (seconds: number) => {
@@ -62,8 +84,7 @@ export default function PrayerModeScreen() {
         <FontAwesome5 name="mosque" size={64} color={EMERALD} style={styles.icon} />
         <Text style={styles.title}>Sessizlik Kalkanı</Text>
         <Text style={styles.description}>
-          Cemaatle namaz kılarken telefonunuzun çalıp utanç verici bir duruma düşmemeniz için 
-          uygulamayı ve bildirimleri sessize alır.
+          Cemaatle namaz kılarken odaklanmanızı korumanız için uygulama içi sessizlik sayacını çalıştırır ve telefonunuzu sessize almanızı hatırlatır.
         </Text>
 
         {/* Manuel Mod (Ücretsiz) */}
@@ -96,13 +117,13 @@ export default function PrayerModeScreen() {
             <Text style={styles.proTitle}>Akıllı Cami Asistanı (PRO)</Text>
           </View>
           <Text style={styles.proDescription}>
-            Cuma namazlarında ve 5 vakit ezan okunduğunda telefonunuzu otomatik olarak sessize almanızı hatırlatır ve titreşimi keser.
+            Cuma namazlarında ve 5 vakit ezan okunduğunda telefonunuzu sessize almanızı hatırlatır ve uygulama içi sessizlik sayacını hazır tutar.
           </Text>
           
           <View style={styles.toggleRow}>
-            <Text style={styles.toggleLabel}>Namaz Vakitlerinde Otomatik Sessizlik</Text>
+            <Text style={styles.toggleLabel}>Namaz Vakitlerinde Sessizlik Hatırlatıcısı</Text>
             <Switch 
-              value={false} 
+              value={isPro && isAutoReminderEnabled} 
               onValueChange={toggleProSwitch} 
               trackColor={{ false: '#333', true: GOLD }}
               thumbColor="#fff"

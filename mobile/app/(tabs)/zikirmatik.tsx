@@ -11,7 +11,7 @@ const CHIP_BG = '#1a1a1a';
 const CHIP_BORDER = '#333';
 
 const { width } = Dimensions.get('window');
-const CIRCLE_SIZE = width * 0.7;
+const CIRCLE_SIZE = Math.min(width * 0.60, 236);
 
 const safeSendMessage = (msg: any) => {
   try {
@@ -286,7 +286,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: BLACK,
-    paddingBottom: 110, // Tab bar overlap protection
+    paddingBottom: 120, // Tab bar and floating Sırdaş button protection
   },
   header: {
     flexDirection: 'row',
@@ -352,8 +352,8 @@ const styles = StyleSheet.create({
   textArea: {
     paddingHorizontal: 20,
     alignItems: 'center',
-    marginVertical: 15,
-    minHeight: 110,
+    marginVertical: 10,
+    minHeight: 96,
   },
   arabicText: {
     color: '#fff',
@@ -424,6 +424,7 @@ const styles = StyleSheet.create({
   },
   bottomArea: {
     alignItems: 'center',
+    marginTop: 8,
     paddingBottom: 10,
   },
   resetButton: {

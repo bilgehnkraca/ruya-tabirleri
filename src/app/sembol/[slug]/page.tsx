@@ -1,4 +1,4 @@
-import { getSymbolBySlug, getAllSymbols, getCachedSymbolsLight } from '@/lib/data';
+import { getSymbolBySlug, getAllSymbols, getMatchingSymbolsForTexts } from '@/lib/data';
 import { notFound } from 'next/navigation';
 import { Metadata } from 'next';
 import Link from 'next/link';
@@ -61,6 +61,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export const dynamicParams = true;
+export const revalidate = false;
 
 export async function generateStaticParams() {
   const symbols = getAllSymbols();
@@ -207,7 +208,14 @@ export default function SymbolPage({ params }: Props) {
       <section className="prose prose-invert prose-night max-w-none">
         <SymbolContentTabs 
           symbol={symbol} 
-          allSymbolsLight={getCachedSymbolsLight()}
+          allSymbolsLight={getMatchingSymbolsForTexts(
+            [
+              symbol.content.generalMeaning,
+              symbol.content.religiousMeaning,
+              symbol.content.psychologicalMeaning,
+            ],
+            symbol.slug
+          )}
         />
 
         <h2 className="text-2xl tracking-tight font-bold text-white mt-12 mb-6 border-b border-night-700 pb-2">Merak Edilen Diğer Detaylar</h2>

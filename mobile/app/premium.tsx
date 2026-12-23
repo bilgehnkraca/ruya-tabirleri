@@ -1,82 +1,183 @@
-import React, { useState } from 'react';
-import { StyleSheet, View, Text, TouchableOpacity, ScrollView, Platform, Dimensions, Alert } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import {
+  StyleSheet,
+  View,
+  Text,
+  TouchableOpacity,
+  ScrollView,
+  Platform,
+  Dimensions,
+  Alert,
+  ActivityIndicator,
+} from 'react-native';
 import { useRouter } from 'expo-router';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import Purchases from 'react-native-purchases';
+import * as WebBrowser from 'expo-web-browser';
+import Purchases, { PurchasesPackage } from 'react-native-purchases';
+import { isCustomerInfoPro, useProStatus } from '../utils/proStatus';
 
 const { width } = Dimensions.get('window');
 
 const GOLD = '#fbbf24';
 const BLACK = '#000000';
 const ROYAL_PURPLE = '#7c3aed';
-const DARK_GRAY = '#111111';
+const EMERALD = '#10b981';
+
+const TERMS_URL = 'https://www.ruyasozlugunuz.com/kullanim-kosullari';
+const PRIVACY_URL = 'https://www.ruyasozlugunuz.com/gizlilik-politikasi';
 
 export default function PremiumScreen() {
   const router = useRouter();
+  const { isPro } = useProStatus();
   const [selectedPlan, setSelectedPlan] = useState<'monthly' | 'yearly'>('yearly');
+  const [monthlyPkg, setMonthlyPkg] = useState<PurchasesPackage | null>(null);
+  const [annualPkg, setAnnualPkg] = useState<PurchasesPackage | null>(null);
+  const [isLoadingOfferings, setIsLoadingOfferings] = useState(true);
+  const [offeringsError, setOfferingsError] = useState<string | null>(null);
+  const [isPurchasing, setIsPurchasing] = useState(false);
+  const [isRestoring, setIsRestoring] = useState(false);
 
   const features = [
     {
       icon: 'ban',
       title: 'Sıfır Reklam',
-      desc: 'Hiçbir sayfada reklam görmeyin, uhreviyatınız bölünmesin.',
+      desc: 'Hiçbir sayfada reklam görmeyin, ibadet ve okuma odaklanmanız bölünmesin.',
     },
     {
       icon: 'robot',
       title: 'Hızlı AI Erişimi (Günlük 10 Soru)',
-      desc: 'Rüya tabiri ve dert ortağı için video izlemeyin, anında cevap alın.',
+      desc: 'Rüya tabiri ve manevi sohbet için reklam izlemeden anında yanıt alın.',
     },
     {
-      icon: 'moon',
-      title: 'Kilit Ekranı (Live Activities)',
-      desc: 'Namaz vakitlerini ve hedeflerinizi kilit ekranınızda şık bir şekilde görün.',
+      icon: 'clock',
+      title: 'Apple Watch Zikirmatik Desteği',
+      desc: 'Bileğinizden zikir çekin ve ibadet düzeninizi kolayca takip edin.',
     },
     {
       icon: 'mosque',
-      title: 'Otomatik Cami Modu Asistanı',
-      desc: 'Namaz vakitlerinde (Cuma dahil) telefonunuzu sessize almanızı otomatik hatırlatır.',
+      title: 'Akıllı Cami Modu Hatırlatıcısı',
+      desc: 'Namaz vakitlerinde telefonunuzu sessize almanızı hatırlatan asistan ayarını açın.',
     },
   ];
 
-  const handlePurchase = async () => {
+  const loadOfferings = async () => {
+    setIsLoadingOfferings(true);
+    setOfferingsError(null);
     try {
-      // FIX #11: Gerçek RevenueCat satın alma akışı aktif edildi
-      // .env.local'da EXPO_PUBLIC_REVENUECAT_APPLE/GOOGLE key'leri tanımlı olmalıdır
-      const productId = selectedPlan === 'yearly' ? 'pro_annual' : 'pro_monthly';
-      
       const offerings = await Purchases.getOfferings();
       const currentOffering = offerings.current;
-      
       if (!currentOffering) {
-        Alert.alert(
-          'Ürün Bulunamadı',
-          'Satın alma paketleri yüklenemedi. Lütfen internet bağlantınızı kontrol edip tekrar deneyin.'
-        );
+        setOfferingsError('Abonelik paketleri şu an yüklenemedi. Lütfen tekrar deneyin.');
         return;
       }
-
-      const package_ = selectedPlan === 'yearly'
-        ? currentOffering.annual
-        : currentOffering.monthly;
-
-      if (!package_) {
-        Alert.alert('Hata', 'Seçilen paket mevcut değil.');
-        return;
+      setMonthlyPkg(currentOffering.monthly ?? null);
+      setAnnualPkg(currentOffering.annual ?? null);
+      if (!currentOffering.annual && currentOffering.monthly) {
+        setSelectedPlan('monthly');
       }
-
-      const { customerInfo } = await Purchases.purchasePackage(package_);
-      
-      if (typeof customerInfo.entitlements.active['pro'] !== 'undefined') {
-        Alert.alert('🎉 Hoş Geldiniz!', 'PRO üyeliğiniz aktif edildi. Artık tüm özellikleri sınırsız kullanabilirsiniz.');
-        router.back();
-      }
-    } catch (e: any) {
-      if (!e.userCancelled) {
-        Alert.alert('Hata', 'Ödeme işlemi sırasında bir hata oluştu: ' + e.message);
-      }
+    } catch {
+      setOfferingsError('App Store bağlantısı kurulamadı. Lütfen internet bağlantınızı kontrol edin.');
+    } finally {
+      setIsLoadingOfferings(false);
     }
   };
+
+  useEffect(() => {
+    loadOfferings();
+  }, []);
+
+  const handlePurchase = async () => {
+    if (isPurchasing || isRestoring) return;
+    if (isPro) {
+      router.back();
+      return;
+    }
+
+    const pkg = selectedPlan === 'yearly' ? annualPkg : monthlyPkg;
+    if (!pkg) {
+      Alert.alert(
+        'Paket Bulunamadı',
+        'Satın alma paketleri yüklenemedi. Lütfen tekrar deneyin.'
+      );
+      return;
+    }
+
+    setIsPurchasing(true);
+    try {
+      const { customerInfo } = await Purchases.purchasePackage(pkg);
+      if (isCustomerInfoPro(customerInfo)) {
+        Alert.alert(
+          'Hoş Geldiniz!',
+          'PRO üyeliğiniz aktif edildi. Artık tüm PRO özellikleri kullanabilirsiniz.'
+        );
+        router.back();
+      } else {
+        Alert.alert(
+          'İşlem Alındı',
+          'Satın alımınız alındı. Birkaç saniye içinde aktif olmazsa "Satın Almaları Geri Yükle" seçeneğini kullanabilirsiniz.'
+        );
+      }
+    } catch (e: any) {
+      if (!e?.userCancelled) {
+        Alert.alert(
+          'Ödeme Hatası',
+          'Ödeme işlemi tamamlanamadı: ' + (e?.message || 'Lütfen tekrar deneyin.')
+        );
+      }
+    } finally {
+      setIsPurchasing(false);
+    }
+  };
+
+  const handleRestore = async () => {
+    if (isRestoring || isPurchasing) return;
+    setIsRestoring(true);
+    try {
+      const customerInfo = await Purchases.restorePurchases();
+      if (isCustomerInfoPro(customerInfo)) {
+        Alert.alert(
+          'Geri Yükleme Başarılı',
+          'Aktif PRO aboneliğiniz başarıyla geri yüklendi.'
+        );
+        router.back();
+      } else {
+        Alert.alert(
+          'Abonelik Bulunamadı',
+          'Bu Apple hesabına bağlı aktif bir PRO aboneliği bulunamadı.'
+        );
+      }
+    } catch (e: any) {
+      Alert.alert(
+        'Geri Yükleme Hatası',
+        'Satın almalar geri yüklenemedi: ' + (e?.message || 'Lütfen tekrar deneyin.')
+      );
+    } finally {
+      setIsRestoring(false);
+    }
+  };
+
+  const openLegalLink = async (url: string) => {
+    try {
+      await WebBrowser.openBrowserAsync(url);
+    } catch {
+      Alert.alert('Bağlantı Açılamadı', 'Lütfen internet bağlantınızı kontrol edip tekrar deneyin.');
+    }
+  };
+
+  const monthlyEquivalent = (() => {
+    if (!annualPkg) return null;
+    if (annualPkg.product.pricePerMonthString) {
+      return `Aylık yaklaşık ${annualPkg.product.pricePerMonthString}`;
+    }
+    if (typeof annualPkg.product.price === 'number' && annualPkg.product.currencyCode) {
+      const perMonth = (annualPkg.product.price / 12).toFixed(2);
+      return `Aylık yaklaşık ${perMonth} ${annualPkg.product.currencyCode}`;
+    }
+    return null;
+  })();
+
+  const selectedPackageAvailable = selectedPlan === 'yearly' ? Boolean(annualPkg) : Boolean(monthlyPkg);
 
   return (
     <View style={styles.container}>
@@ -85,7 +186,6 @@ export default function PremiumScreen() {
       <View style={styles.glowBottom} />
 
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        
         {/* Header Section */}
         <View style={styles.header}>
           <TouchableOpacity onPress={() => router.back()} style={styles.closeButton}>
@@ -95,8 +195,14 @@ export default function PremiumScreen() {
 
         <View style={styles.titleContainer}>
           <FontAwesome5 name="crown" size={48} color={GOLD} style={{ marginBottom: 16 }} />
-          <Text style={styles.title}>PRO'YA GEÇ</Text>
+          <Text style={styles.title}>PRO&apos;YA GEÇ</Text>
           <Text style={styles.subtitle}>Sınırları Kaldırın, Tam Odaklanın</Text>
+          {isPro && (
+            <View style={styles.activeBadge}>
+              <FontAwesome5 name="check-circle" size={14} color={EMERALD} />
+              <Text style={styles.activeBadgeText}>PRO Üyeliğiniz Aktif</Text>
+            </View>
+          )}
         </View>
 
         {/* Features List */}
@@ -115,57 +221,130 @@ export default function PremiumScreen() {
         </View>
 
         {/* Pricing Cards */}
-        <View style={styles.pricingContainer}>
-          {/* Monthly */}
-          <TouchableOpacity 
-            style={[styles.priceCard, selectedPlan === 'monthly' && styles.priceCardSelected]}
-            onPress={() => setSelectedPlan('monthly')}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.planName}>AYLIK</Text>
-            <Text style={styles.planPrice}>₺99<Text style={styles.planDuration}>/ay</Text></Text>
-            {selectedPlan === 'monthly' && (
-              <View style={styles.checkCircle}>
-                <FontAwesome5 name="check" size={10} color={BLACK} />
-              </View>
-            )}
-          </TouchableOpacity>
+        {isLoadingOfferings ? (
+          <View style={styles.loadingBox}>
+            <ActivityIndicator size="small" color={GOLD} />
+            <Text style={styles.loadingText}>App Store paketleri yükleniyor...</Text>
+          </View>
+        ) : offeringsError ? (
+          <View style={styles.errorBox}>
+            <Text style={styles.errorText}>{offeringsError}</Text>
+            <TouchableOpacity style={styles.retryButton} onPress={loadOfferings}>
+              <Text style={styles.retryButtonText}>Tekrar Dene</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <View style={styles.pricingContainer}>
+            {/* Monthly */}
+            <TouchableOpacity
+              style={[
+                styles.priceCard,
+                selectedPlan === 'monthly' && styles.priceCardSelected,
+                !monthlyPkg && styles.priceCardDisabled,
+              ]}
+              onPress={() => monthlyPkg && setSelectedPlan('monthly')}
+              activeOpacity={0.8}
+              disabled={!monthlyPkg}
+            >
+              <Text style={styles.planName}>AYLIK</Text>
+              <Text style={styles.planPrice}>
+                {monthlyPkg ? monthlyPkg.product.priceString : 'Mevcut Değil'}
+              </Text>
+              {monthlyPkg && <Text style={styles.planDuration}>/ay</Text>}
+              {selectedPlan === 'monthly' && monthlyPkg && (
+                <View style={styles.checkCircle}>
+                  <FontAwesome5 name="check" size={10} color={BLACK} />
+                </View>
+              )}
+            </TouchableOpacity>
 
-          {/* Yearly */}
-          <TouchableOpacity 
-            style={[styles.priceCard, styles.priceCardYearly, selectedPlan === 'yearly' && styles.priceCardSelectedYearly]}
-            onPress={() => setSelectedPlan('yearly')}
-            activeOpacity={0.9}
-          >
-            <LinearGradient
-              colors={['rgba(251, 191, 36, 0.1)', 'rgba(251, 191, 36, 0.0)']}
-              style={styles.yearlyGradient}
-            />
-            <View style={styles.discountBadge}>
-              <Text style={styles.discountText}>%60 KAZANÇ</Text>
-            </View>
-            <Text style={styles.planNameYearly}>YILLIK (Önerilen)</Text>
-            <Text style={styles.planPriceYearly}>₺499<Text style={styles.planDurationYearly}>/yıl</Text></Text>
-            <Text style={styles.monthlyEquivalent}>Aylık sadece ₺41.5'a gelir</Text>
-            {selectedPlan === 'yearly' && (
-              <View style={styles.checkCircleYearly}>
-                <FontAwesome5 name="check" size={10} color={BLACK} />
+            {/* Yearly */}
+            <TouchableOpacity
+              style={[
+                styles.priceCard,
+                styles.priceCardYearly,
+                selectedPlan === 'yearly' && styles.priceCardSelectedYearly,
+                !annualPkg && styles.priceCardDisabled,
+              ]}
+              onPress={() => annualPkg && setSelectedPlan('yearly')}
+              activeOpacity={0.9}
+              disabled={!annualPkg}
+            >
+              <LinearGradient
+                colors={['rgba(251, 191, 36, 0.1)', 'rgba(251, 191, 36, 0.0)']}
+                style={styles.yearlyGradient}
+              />
+              <View style={styles.discountBadge}>
+                <Text style={styles.discountText}>AVANTAJLI</Text>
               </View>
-            )}
-          </TouchableOpacity>
-        </View>
+              <Text style={styles.planNameYearly}>YILLIK (Önerilen)</Text>
+              <Text style={styles.planPriceYearly}>
+                {annualPkg ? annualPkg.product.priceString : 'Mevcut Değil'}
+              </Text>
+              {annualPkg && <Text style={styles.planDurationYearly}>/yıl</Text>}
+              {monthlyEquivalent && (
+                <Text style={styles.monthlyEquivalent}>{monthlyEquivalent}</Text>
+              )}
+              {selectedPlan === 'yearly' && annualPkg && (
+                <View style={styles.checkCircleYearly}>
+                  <FontAwesome5 name="check" size={10} color={BLACK} />
+                </View>
+              )}
+            </TouchableOpacity>
+          </View>
+        )}
 
         {/* Purchase Button */}
-        <TouchableOpacity style={styles.purchaseButton} onPress={handlePurchase}>
-          <Text style={styles.purchaseButtonText}>
-            {selectedPlan === 'yearly' ? 'Yıllık Planla Başla' : 'Aylık Planla Başla'}
-          </Text>
+        <TouchableOpacity
+          style={[
+            styles.purchaseButton,
+            (!isPro && (!selectedPackageAvailable || isLoadingOfferings || isPurchasing || isRestoring)) &&
+              styles.purchaseButtonDisabled,
+          ]}
+          onPress={handlePurchase}
+          disabled={!isPro && (!selectedPackageAvailable || isLoadingOfferings || isPurchasing || isRestoring)}
+        >
+          {isPurchasing ? (
+            <ActivityIndicator size="small" color={BLACK} />
+          ) : (
+            <Text style={styles.purchaseButtonText}>
+              {isPro
+                ? 'Uygulamaya Dön'
+                : selectedPlan === 'yearly'
+                  ? 'Yıllık Planla Başla'
+                  : 'Aylık Planla Başla'}
+            </Text>
+          )}
         </TouchableOpacity>
 
+        {/* Restore Purchases */}
+        <TouchableOpacity
+          style={styles.restoreButton}
+          onPress={handleRestore}
+          disabled={isRestoring || isPurchasing}
+        >
+          {isRestoring ? (
+            <ActivityIndicator size="small" color={GOLD} />
+          ) : (
+            <Text style={styles.restoreButtonText}>Satın Almaları Geri Yükle</Text>
+          )}
+        </TouchableOpacity>
+
+        {/* Mandatory Auto-Renewable Subscription Disclosures */}
         <Text style={styles.termsText}>
-          İstediğiniz zaman iptal edebilirsiniz. Satın alma işlemi iTunes/Google Play hesabınız üzerinden gerçekleşir.
+          Ödeme, satın alma onayında Apple ID hesabınızdan tahsil edilir. Abonelik, mevcut dönemin bitiminden en az 24 saat önce iptal edilmediği sürece otomatik olarak yenilenir. Yenileme ücreti, dönemin bitiminden 24 saat önce hesabınızdan tahsil edilir. Aboneliğinizi App Store Hesap Ayarları bölümünden yönetebilir veya iptal edebilirsiniz.
         </Text>
 
+        {/* Legal Links */}
+        <View style={styles.legalLinksRow}>
+          <TouchableOpacity onPress={() => openLegalLink(TERMS_URL)}>
+            <Text style={styles.legalLinkText}>Kullanım Koşulları (EULA)</Text>
+          </TouchableOpacity>
+          <Text style={styles.legalDivider}>•</Text>
+          <TouchableOpacity onPress={() => openLegalLink(PRIVACY_URL)}>
+            <Text style={styles.legalLinkText}>Gizlilik Politikası</Text>
+          </TouchableOpacity>
+        </View>
       </ScrollView>
     </View>
   );
@@ -210,7 +389,7 @@ const styles = StyleSheet.create({
   },
   titleContainer: {
     alignItems: 'center',
-    marginBottom: 40,
+    marginBottom: 32,
   },
   title: {
     fontSize: 32,
@@ -223,13 +402,30 @@ const styles = StyleSheet.create({
     color: '#e5e7eb',
     marginTop: 8,
   },
+  activeBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 20,
+    backgroundColor: 'rgba(16, 185, 129, 0.15)',
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.4)',
+  },
+  activeBadgeText: {
+    color: EMERALD,
+    fontSize: 13,
+    fontWeight: '700',
+  },
   featuresContainer: {
-    marginBottom: 40,
+    marginBottom: 32,
   },
   featureItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 24,
+    marginBottom: 20,
   },
   iconContainer: {
     width: 48,
@@ -246,20 +442,63 @@ const styles = StyleSheet.create({
     marginLeft: 16,
   },
   featureTitle: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: 'bold',
     color: '#fff',
     marginBottom: 4,
   },
   featureDesc: {
-    fontSize: 14,
+    fontSize: 13,
     color: '#9ca3af',
-    lineHeight: 20,
+    lineHeight: 19,
+  },
+  loadingBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 28,
+    marginBottom: 24,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#333',
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    gap: 10,
+  },
+  loadingText: {
+    color: '#9ca3af',
+    fontSize: 13,
+  },
+  errorBox: {
+    alignItems: 'center',
+    padding: 20,
+    marginBottom: 24,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(251, 191, 36, 0.3)',
+    backgroundColor: 'rgba(251, 191, 36, 0.06)',
+    gap: 12,
+  },
+  errorText: {
+    color: '#e5e7eb',
+    fontSize: 13,
+    textAlign: 'center',
+    lineHeight: 18,
+  },
+  retryButton: {
+    paddingHorizontal: 18,
+    paddingVertical: 8,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: GOLD,
+  },
+  retryButtonText: {
+    color: GOLD,
+    fontSize: 13,
+    fontWeight: '600',
   },
   pricingContainer: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: 32,
+    marginBottom: 24,
   },
   priceCard: {
     width: '48%',
@@ -267,9 +506,13 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 20,
     alignItems: 'center',
+    justifyContent: 'center',
     borderWidth: 1,
     borderColor: '#333',
     position: 'relative',
+  },
+  priceCardDisabled: {
+    opacity: 0.45,
   },
   priceCardSelected: {
     borderColor: '#fff',
@@ -315,28 +558,30 @@ const styles = StyleSheet.create({
     color: GOLD,
     fontWeight: 'bold',
     marginBottom: 8,
-    marginTop: 12,
+    marginTop: 8,
     textAlign: 'center',
   },
   planPrice: {
-    fontSize: 24,
+    fontSize: 22,
     fontWeight: 'bold',
     color: '#fff',
+    textAlign: 'center',
   },
   planDuration: {
-    fontSize: 14,
+    fontSize: 13,
     color: '#9ca3af',
-    fontWeight: 'normal',
+    marginTop: 2,
   },
   planPriceYearly: {
-    fontSize: 26,
+    fontSize: 24,
     fontWeight: 'bold',
     color: GOLD,
+    textAlign: 'center',
   },
   planDurationYearly: {
-    fontSize: 14,
+    fontSize: 13,
     color: GOLD,
-    fontWeight: 'normal',
+    marginTop: 2,
   },
   monthlyEquivalent: {
     fontSize: 11,
@@ -371,23 +616,56 @@ const styles = StyleSheet.create({
     borderRadius: 30,
     paddingVertical: 18,
     alignItems: 'center',
-    marginBottom: 20,
+    marginBottom: 12,
     shadowColor: GOLD,
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
     shadowRadius: 10,
     elevation: 8,
   },
+  purchaseButtonDisabled: {
+    opacity: 0.5,
+  },
   purchaseButtonText: {
     color: BLACK,
     fontSize: 18,
     fontWeight: 'bold',
-    letterSpacing: 1,
+    letterSpacing: 0.5,
+  },
+  restoreButton: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    marginBottom: 16,
+  },
+  restoreButtonText: {
+    color: GOLD,
+    fontSize: 14,
+    fontWeight: '600',
+    textDecorationLine: 'underline',
   },
   termsText: {
     fontSize: 11,
-    color: '#6b7280',
+    color: '#9ca3af',
     textAlign: 'center',
     lineHeight: 16,
-  }
+    marginBottom: 14,
+  },
+  legalLinksRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    flexWrap: 'wrap',
+  },
+  legalLinkText: {
+    fontSize: 12,
+    color: '#d1d5db',
+    textDecorationLine: 'underline',
+    fontWeight: '500',
+  },
+  legalDivider: {
+    color: '#6b7280',
+    fontSize: 12,
+  },
 });

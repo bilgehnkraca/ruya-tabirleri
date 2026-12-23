@@ -2,22 +2,20 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { validSlugs } from './lib/valid-slugs';
 
-// Basit kategori listesi (kategoriler/[category] rotasını korumak için)
+// Gerçek kategori listesi (content/symbols ile senkron)
 const VALID_CATEGORIES = new Set([
-  'dini-ve-islami-semboller',
-  'hayvanlar-alemi',
-  'doga-ve-olaylar',
-  'insan-ve-aile',
-  'nesneler-ve-esya',
-  'eylem-ve-durumlar',
-  'yiyecek-ve-icecek',
-  'mekanlar-ve-yapilar',
-  'olum-ve-ruhani-haller',
-  'renkler-ve-sayilar',
-  'meslekler-ve-fig-rler',
-  'giyim-ve-kusam',
-  'hastalik-ve-sifa',
-  'soyut-kavramlar'
+  'nesneler',
+  'doga',
+  'mekanlar',
+  'hayvanlar',
+  'insanlar',
+  'genel',
+  'yolculuk',
+  'ailem',
+  'yiyecek',
+  'eylemler',
+  'soyut-kavramlar',
+  'beden',
 ]);
 
 export function middleware(request: NextRequest) {

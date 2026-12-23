@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { StyleSheet, View, Text, TextInput, TouchableOpacity, FlatList, KeyboardAvoidingView, Platform, Dimensions, ActivityIndicator, Modal } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { FontAwesome5 } from '@expo/vector-icons';
 import { RewardedAd, RewardedAdEventType, AdEventType, TestIds } from 'react-native-google-mobile-ads';
+import { getTrackingGranted, useProStatus } from '../utils/proStatus';
 
 const { width, height } = Dimensions.get('window');
 
@@ -20,10 +21,6 @@ const AI_ENDPOINT = `${API_BASE_URL}/api/ai`;
 // AdMob ID (env'den okunur, fallback sadece dev için)
 const adUnitId = process.env.EXPO_PUBLIC_ADMOB_REWARDED_ID || (__DEV__ ? TestIds.REWARDED : '');
 
-const rewarded = RewardedAd.createForAdRequest(adUnitId, {
-  requestNonPersonalizedAdsOnly: true,
-});
-
 // AsyncStorage key for message count (bypass önlemi)
 const MESSAGE_COUNT_KEY = '@ai_message_count';
 
@@ -35,6 +32,10 @@ interface Message {
 
 export default function AIAssistantScreen() {
   const router = useRouter();
+  const { prefill } = useLocalSearchParams<{ prefill?: string }>();
+  const { isPro, isLoading: isProLoading } = useProStatus();
+  const dailyLimit = isPro ? 10 : 2;
+  const rewardedRef = useRef<RewardedAd | null>(null);
   const [messages, setMessages] = useState<Message[]>([
     {
       id: '1',
@@ -42,7 +43,13 @@ export default function AIAssistantScreen() {
       isUser: false,
     }
   ]);
-  const [inputText, setInputText] = useState('');
+  const [inputText, setInputText] = useState(prefill ? String(prefill) : '');
+
+  useEffect(() => {
+    if (prefill && String(prefill).trim()) {
+      setInputText(String(prefill));
+    }
+  }, [prefill]);
   const [isTyping, setIsTyping] = useState(false);
   const [adLoaded, setAdLoaded] = useState(false);
   const [showPrivacyPledge, setShowPrivacyPledge] = useState(true);
@@ -136,7 +143,7 @@ export default function AIAssistantScreen() {
   };
 
   const handleSend = () => {
-    if (!inputText.trim()) return;
+    if (!inputText.trim() || messageCount >= dailyLimit) return;
 
     const userMessage: Message = {
       id: Date.now().toString(),
@@ -147,19 +154,24 @@ export default function AIAssistantScreen() {
     setMessages(prev => [...prev, userMessage]);
     setInputText('');
 
-    // FIX #4: Sayacı AsyncStorage'a kaydet
+    const newCount = messageCount + 1;
+    setMessageCount(newCount);
+    saveMessageCount(newCount);
+
+    // PRO kullanıcılar günlük 10 soruya kadar reklamsız erişir
+    if (isPro) {
+      fetchAIResponse(userMessage.text);
+      return;
+    }
+
+    // Ücretsiz kullanıcılar: 1. soru ücretsiz, 2. soru ödüllü reklamlı (hazır değilse direkt yanıt)
     if (messageCount === 0) {
-      const newCount = 1;
-      setMessageCount(newCount);
-      saveMessageCount(newCount);
       fetchAIResponse(userMessage.text);
     } else if (messageCount === 1) {
-      const newCount = 2;
-      setMessageCount(newCount);
-      saveMessageCount(newCount);
-      if (adLoaded) {
-        rewarded.show().catch(e => {
-          console.log("Reklam gösterilemedi", e);
+      const ad = rewardedRef.current;
+      if (ad && adLoaded) {
+        ad.show().catch(e => {
+          console.log('Reklam gösterilemedi', e);
           fetchAIResponse(userMessage.text);
         });
       } else {
@@ -169,39 +181,61 @@ export default function AIAssistantScreen() {
   };
 
   useEffect(() => {
-    const unsubscribeLoaded = rewarded.addAdEventListener(RewardedAdEventType.LOADED, () => {
-      setAdLoaded(true);
-    });
-    
-    const unsubscribeEarned = rewarded.addAdEventListener(
-      RewardedAdEventType.EARNED_REWARD,
-      () => {
-        // FIX #5: messagesRef kullanarak stale closure'dan kaçın
-        const currentMessages = messagesRef.current;
-        const lastMsg = currentMessages[currentMessages.length - 1];
-        if (lastMsg && lastMsg.isUser) {
-          fetchAIResponse(lastMsg.text);
-        } else {
-          fetchAIResponse('Teşekkür ederim, devam edelim.');
-        }
-        rewarded.load();
-      },
-    );
-
-    const unsubscribeClosed = rewarded.addAdEventListener(AdEventType.CLOSED, () => {
+    if (isProLoading || isPro || !adUnitId) {
       setAdLoaded(false);
-      rewarded.load(); // Kapanınca yenisini yükle
-    });
+      rewardedRef.current = null;
+      return;
+    }
 
-    // İlk yükleme
-    rewarded.load();
+    let cancelled = false;
+    let unsubscribeLoaded: (() => void) | undefined;
+    let unsubscribeEarned: (() => void) | undefined;
+    let unsubscribeClosed: (() => void) | undefined;
+
+    (async () => {
+      const trackingGranted = await getTrackingGranted();
+      if (cancelled) return;
+
+      const ad = RewardedAd.createForAdRequest(adUnitId, {
+        requestNonPersonalizedAdsOnly: !trackingGranted,
+      });
+      rewardedRef.current = ad;
+
+      unsubscribeLoaded = ad.addAdEventListener(RewardedAdEventType.LOADED, () => {
+        setAdLoaded(true);
+      });
+
+      unsubscribeEarned = ad.addAdEventListener(
+        RewardedAdEventType.EARNED_REWARD,
+        () => {
+          // FIX #5: messagesRef kullanarak stale closure'dan kaçın
+          const currentMessages = messagesRef.current;
+          const lastMsg = currentMessages[currentMessages.length - 1];
+          if (lastMsg && lastMsg.isUser) {
+            fetchAIResponse(lastMsg.text);
+          } else {
+            fetchAIResponse('Teşekkür ederim, devam edelim.');
+          }
+          ad.load();
+        },
+      );
+
+      unsubscribeClosed = ad.addAdEventListener(AdEventType.CLOSED, () => {
+        setAdLoaded(false);
+        ad.load(); // Kapanınca yenisini yükle
+      });
+
+      // İlk yükleme
+      ad.load();
+    })();
 
     return () => {
-      unsubscribeLoaded();
-      unsubscribeEarned();
-      unsubscribeClosed();
+      cancelled = true;
+      unsubscribeLoaded?.();
+      unsubscribeEarned?.();
+      unsubscribeClosed?.();
     };
-  }, []);
+  }, [isProLoading, isPro]);
 
   const renderMessage = ({ item }: { item: Message }) => (
     <View style={[styles.messageBubble, item.isUser ? styles.userBubble : styles.aiBubble]}>
@@ -231,7 +265,7 @@ export default function AIAssistantScreen() {
           <Text style={styles.headerTitle}>Manevi Sırdaş</Text>
           <View style={styles.privacyBadge}>
             <FontAwesome5 name="lock" size={8} color="#10b981" />
-            <Text style={styles.privacyBadgeText}> %100 Şifreli & Kayıtsız</Text>
+            <Text style={styles.privacyBadgeText}> Veritabanında Saklanmaz</Text>
           </View>
         </View>
         <TouchableOpacity 
@@ -250,9 +284,8 @@ export default function AIAssistantScreen() {
             <FontAwesome5 name="shield-alt" size={40} color="#10b981" style={{ marginBottom: 16 }} />
             <Text style={styles.pledgeTitle}>Tövbe ve Sırdaşlık Yemini</Text>
             <Text style={styles.pledgeText}>
-              Burada yazılanlar sadece sizinle Allah (c.c) arasındadır. 
-              Uygulamamız hiçbir şekilde mesajlarınızı veritabanına KAYDETMEZ. 
-              Sohbet penceresini kapattığınız an tüm veriler kalıcı olarak RAM'den silinir ve yok olur.
+              Yazdığınız mesajlar yalnızca yanıt üretmek amacıyla güvenli sunucu bağlantısı üzerinden yapay zeka servisiyle işlenir ve uygulamamız tarafından veritabanına kaydedilmez. Sohbet penceresini kapattığınızda ekran geçmişi cihaz hafızasından temizlenir.{"\n\n"}
+              Yorumlar bilgilendirme amaçlıdır; tıbbi, psikolojik veya hukuki tavsiye yerine geçmez.
             </Text>
             <TouchableOpacity style={styles.pledgeButton} onPress={() => setShowPrivacyPledge(false)}>
               <Text style={styles.pledgeButtonText}>Kabul Ediyorum, Sırrım Güvende</Text>
@@ -280,30 +313,43 @@ export default function AIAssistantScreen() {
 
       {/* Input Area */}
       <View style={styles.inputContainer}>
-        {messageCount >= 2 ? (
-          <TouchableOpacity 
-            style={styles.paywallButton} 
-            onPress={() => router.push('/premium')}
-          >
-            <FontAwesome5 name="lock" size={16} color={BLACK} style={{ marginRight: 8 }} />
-            <Text style={styles.paywallButtonText}>Sınır Doldu. Sınırsız Sohbet İçin PRO'ya Geçin</Text>
-          </TouchableOpacity>
+        {messageCount >= dailyLimit ? (
+          isPro ? (
+            <View style={styles.paywallButton}>
+              <FontAwesome5 name="check-circle" size={16} color={BLACK} style={{ marginRight: 8 }} />
+              <Text style={styles.paywallButtonText}>Günlük 10 PRO Soru Hakkınız Doldu</Text>
+            </View>
+          ) : (
+            <TouchableOpacity
+              style={styles.paywallButton}
+              onPress={() => router.push('/premium')}
+            >
+              <FontAwesome5 name="lock" size={16} color={BLACK} style={{ marginRight: 8 }} />
+              <Text style={styles.paywallButtonText}>Sınır Doldu. Günlük 10 Soru İçin PRO&apos;ya Geçin</Text>
+            </TouchableOpacity>
+          )
         ) : (
           <>
             <TextInput
               style={styles.input}
-              placeholder={messageCount === 0 ? "Rüyanı veya derdini yaz..." : "Reklamlı (Son) Hakkınız..."}
+              placeholder={
+                isPro
+                  ? `Rüyanı veya derdini yaz... (Kalan: ${dailyLimit - messageCount})`
+                  : messageCount === 0
+                    ? "Rüyanı veya derdini yaz..."
+                    : "Reklamlı (Son) Hakkınız..."
+              }
               placeholderTextColor="#6b7280"
               value={inputText}
               onChangeText={setInputText}
               multiline
             />
-            <TouchableOpacity 
-              style={[styles.sendButton, !inputText.trim() && styles.sendButtonDisabled]} 
+            <TouchableOpacity
+              style={[styles.sendButton, !inputText.trim() && styles.sendButtonDisabled]}
               onPress={handleSend}
               disabled={!inputText.trim()}
             >
-              <FontAwesome5 name={messageCount === 0 ? "paper-plane" : "play"} size={16} color={BLACK} />
+              <FontAwesome5 name={!isPro && messageCount === 1 ? "play" : "paper-plane"} size={16} color={BLACK} />
             </TouchableOpacity>
           </>
         )}

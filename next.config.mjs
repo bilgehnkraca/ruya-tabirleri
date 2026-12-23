@@ -4,11 +4,7 @@ const nextConfig = {
   experimental: {
     outputFileTracingIncludes: {
       '/sembol/[slug]': ['./content/symbols/**/*'],
-      '/sitemap/[__metadata_id__]': ['./content/symbols/**/*'],
-      '/kategoriler/[category]': ['./content/symbols/**/*'],
-      '/diyanet-islami-ruya-tabirleri': ['./content/symbols/**/*'],
-      '/a-z': ['./content/symbols/**/*'],
-      '/': ['./content/symbols/**/*']
+      '/api/search': ['./content/symbols/searchable-symbols.json'],
     },
   },
   async headers() {
@@ -48,20 +44,6 @@ const nextConfig = {
           {
             key: 'Permissions-Policy',
             value: 'camera=(), microphone=(self), geolocation=(self)'
-          }
-        ]
-      },
-      {
-        // GEO: llms.txt ve llms-full.txt için özel cache headers
-        source: '/llms(.*)',
-        headers: [
-          {
-            key: 'Cache-Control',
-            value: 'public, max-age=86400, s-maxage=604800'
-          },
-          {
-            key: 'Content-Type',
-            value: 'text/plain; charset=utf-8'
           }
         ]
       }

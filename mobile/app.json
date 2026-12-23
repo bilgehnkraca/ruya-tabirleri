@@ -17,7 +17,6 @@
       "bundleIdentifier": "com.turtlearge.ruyatabirleri",
       "infoPlist": {
         "UIBackgroundModes": [
-          "audio",
           "audio"
         ],
         "ITSAppUsesNonExemptEncryption": false
@@ -50,10 +49,31 @@
         {
           "image": "./assets/images/splash-screen-full.jpg",
           "resizeMode": "cover",
-          "backgroundColor": "#13102D"
+          "backgroundColor": "#13102D",
+          "enableFullScreenImage_legacy": true
         }
       ],
-      "expo-audio",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Namaz vakitlerini ve kıble yönünü bulunduğunuz konuma göre hesaplamak için konum izni gereklidir.",
+          "locationAlwaysAndWhenInUsePermission": false,
+          "locationAlwaysPermission": false,
+          "isIosBackgroundLocationEnabled": false
+        }
+      ],
+      [
+        "expo-sensors",
+        {
+          "motionPermission": "Kıble pusulasının doğru yönü gösterebilmesi için cihaz hareket sensörlerine erişim gereklidir."
+        }
+      ],
       [
         "react-native-google-mobile-ads",
         {
@@ -70,7 +90,7 @@
       [
         "expo-tracking-transparency",
         {
-          "userTrackingPermission": "Sitemizde size en iyi deneyimi sunabilmek, trafiğimizi analiz etmek ve reklamları kişiselleştirmek için verilerinizi kullanıyoruz."
+          "userTrackingPermission": "Uygulamamızda size daha ilgili reklamlar sunabilmek ve deneyiminizi iyileştirmek için izninizi istiyoruz."
         }
       ]
     ],
@@ -95,9 +115,5 @@
         "projectId": "d3a19dcd-d37b-4055-b665-05afb9599f8e"
       }
     }
-  },
-  "react-native-google-mobile-ads": {
-    "android_app_id": "ca-app-pub-3940256099942544~3347511713",
-    "ios_app_id": "ca-app-pub-3922046877246889~6212403715"
   }
 }

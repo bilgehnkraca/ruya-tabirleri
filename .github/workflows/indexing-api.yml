@@ -1,10 +1,10 @@
 name: Google Indexing API Automation
 
 on:
-  schedule:
-    # Runs at 00:00 UTC (03:00 TSİ) every day
-    - cron: '0 0 * * *'
-  workflow_dispatch: # Allows manual trigger from GitHub UI
+  # Günlük otomatik cron ISR/origin trafiğini şişirmemesi için devre dışı bırakıldı
+  # schedule:
+  #   - cron: '0 0 * * *'
+  workflow_dispatch: # Manuel tetikleme
 
 jobs:
   push-urls:

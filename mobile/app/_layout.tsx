@@ -2,7 +2,7 @@ import { useFonts } from 'expo-font';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { requestTrackingPermissionsAsync } from 'expo-tracking-transparency';
 import Purchases from 'react-native-purchases';
 import 'react-native-reanimated';
@@ -37,18 +37,43 @@ export default function RootLayout() {
   }, [error]);
 
   useEffect(() => {
-    if (loaded) {
-      (async () => {
-        if (Platform.OS === 'ios') {
-          try {
-            await requestTrackingPermissionsAsync();
-          } catch (e) {
-            console.log("Error requesting tracking permissions:", e);
-          }
-        }
-        SplashScreen.hideAsync();
-      })();
+    if (!loaded) return;
+
+    SplashScreen.hideAsync();
+
+    if (Platform.OS !== 'ios') return;
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let requested = false;
+
+    const triggerAtt = () => {
+      if (requested) return;
+      requested = true;
+      timer = setTimeout(() => {
+        requestTrackingPermissionsAsync().catch(e => {
+          console.log('Error requesting tracking permissions:', e);
+        });
+      }, 600);
+    };
+
+    if (AppState.currentState === 'active') {
+      triggerAtt();
+      return () => {
+        if (timer) clearTimeout(timer);
+      };
     }
+
+    const sub = AppState.addEventListener('change', nextState => {
+      if (nextState === 'active') {
+        sub.remove();
+        triggerAtt();
+      }
+    });
+
+    return () => {
+      sub.remove();
+      if (timer) clearTimeout(timer);
+    };
   }, [loaded]);
 
   // RevenueCat (Ödeme Sistemi) Başlatıcı (Initializer)
@@ -114,8 +139,10 @@ function RootLayoutNav() {
 
   return (
     <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <Stack>
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      <Stack screenOptions={{ headerBackTitle: 'Geri' }}>
+        <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'Ana Sayfa' }} />
+        <Stack.Screen name="dream/[slug]" options={{ headerShown: false }} />
+        <Stack.Screen name="dream-journal" options={{ headerShown: false }} />
         <Stack.Screen name="welcome" options={{ headerShown: false, presentation: 'fullScreenModal' }} />
         <Stack.Screen name="prayer-mode" options={{ headerShown: false, presentation: 'fullScreenModal' }} />
         <Stack.Screen name="premium" options={{ headerShown: false, presentation: 'fullScreenModal' }} />

@@ -2,12 +2,19 @@ import React from 'react';
 import { StyleSheet, View, Text, TouchableOpacity, Linking, Animated } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { FontAwesome5 } from '@expo/vector-icons';
+import { useProStatus } from '../utils/proStatus';
 
 const GOLD = '#fbbf24';
 const BLACK = '#000000';
 const ROYAL_PURPLE = '#7c3aed';
 
 export default function PartnerAd() {
+  const { isPro, isLoading } = useProStatus();
+
+  if (isLoading || isPro) {
+    return null;
+  }
+
   const handlePress = () => {
     Linking.openURL('https://www.turkiyehesaplama.com/');
   };

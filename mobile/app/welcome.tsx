@@ -3,6 +3,10 @@ import { StyleSheet, View, Text, TouchableOpacity, Dimensions } from 'react-nati
 import { useRouter } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { FontAwesome5 } from '@expo/vector-icons';
+import * as WebBrowser from 'expo-web-browser';
+
+const PRIVACY_URL = 'https://www.ruyasozlugunuz.com/gizlilik-politikasi';
+const TERMS_URL = 'https://www.ruyasozlugunuz.com/kullanim-kosullari';
 
 const EMERALD = '#10b981';
 const GOLD = '#fbbf24';
@@ -37,8 +41,8 @@ export default function WelcomeScreen() {
               <FontAwesome5 name="user-shield" size={20} color={EMERALD} />
             </View>
             <View style={styles.featureTextContainer}>
-              <Text style={styles.featureTitle}>%100 Veri Gizliliği</Text>
-              <Text style={styles.featureDesc}>Konumunuz ve ibadet verileriniz asla cihazınızdan dışarı çıkmaz ve hiçbir 3. partiyle paylaşılmaz.</Text>
+              <Text style={styles.featureTitle}>Veri Gizliliği</Text>
+              <Text style={styles.featureDesc}>Konumunuz yalnızca namaz vakitleri ve kıble yönünü hesaplamak için kullanılır; ibadet kayıtlarınız cihazınızda saklanır.</Text>
             </View>
           </View>
           
@@ -69,7 +73,23 @@ export default function WelcomeScreen() {
           <Text style={styles.buttonText}>Kabul Et ve Başla</Text>
           <FontAwesome5 name="arrow-right" size={16} color={BLACK} style={{ marginLeft: 8 }} />
         </TouchableOpacity>
-        <Text style={styles.footerText}>Devam ederek gizlilik politikamızı onaylamış olursunuz.</Text>
+        <Text style={styles.footerText}>
+          Devam ederek{' '}
+          <Text
+            style={styles.footerLink}
+            onPress={() => WebBrowser.openBrowserAsync(PRIVACY_URL).catch(() => {})}
+          >
+            Gizlilik Politikamızı
+          </Text>
+          {' '}ve{' '}
+          <Text
+            style={styles.footerLink}
+            onPress={() => WebBrowser.openBrowserAsync(TERMS_URL).catch(() => {})}
+          >
+            Kullanım Koşullarımızı
+          </Text>
+          {' '}onaylamış olursunuz.
+        </Text>
       </View>
     </View>
   );
@@ -194,5 +214,10 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     color: '#6b7280',
     fontSize: 12,
-  }
+    lineHeight: 18,
+  },
+  footerLink: {
+    color: GOLD,
+    textDecorationLine: 'underline',
+  },
 });

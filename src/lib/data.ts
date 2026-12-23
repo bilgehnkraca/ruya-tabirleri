@@ -11,6 +11,8 @@ const searchableFilePath = path.join(symbolsBaseDir, 'searchable-symbols.json');
 let cachedSlugMap: Record<string, string> | null = null;
 let cachedLightSymbols: { title: string; slug: string }[] | null = null;
 let cachedSearchableSymbols: DreamSymbol[] | null = null;
+let cachedKeywordMap: Map<string, { title: string; slug: string }> | null = null;
+let cachedKeywordRegex: RegExp | null = null;
 
 export const getSymbolBySlug = cache((slug: string): DreamSymbol | undefined => {
   if (!cachedSlugMap) {
@@ -70,6 +72,84 @@ export function getCachedSymbolsLight(): { title: string; slug: string }[] {
     }
   }
   return cachedLightSymbols!;
+}
+
+function buildLinkKeywords(s: { title: string; slug: string }): string[] {
+  const keywords: string[] = [];
+
+  const slugWord = s.slug
+    .replace(/-/g, ' ')
+    .replace(/\byi\b/g, 'yı')
+    .trim();
+  if (slugWord.length >= 3 && slugWord.length <= 40) {
+    keywords.push(slugWord.toLowerCase());
+  }
+
+  const coreMatch = s.title.match(/^R\u00fcyada\s+(.+?)\s+G\u00f6rmek/i);
+  if (coreMatch) {
+    const core = coreMatch[1].trim().toLowerCase();
+    if (core.length >= 3 && core.length <= 40 && !keywords.includes(core)) {
+      keywords.push(core);
+    }
+  }
+
+  return Array.from(new Set(keywords.filter((k) => k.length >= 3)));
+}
+
+/**
+ * Matches only the symbols whose keywords actually appear in the provided texts.
+ * Prevents embedding all 15,000+ symbols (~2 MB) into every client RSC payload.
+ */
+export function getMatchingSymbolsForTexts(
+  texts: (string | undefined | null)[],
+  currentSlug: string,
+  maxCount = 80
+): { title: string; slug: string }[] {
+  const combined = texts.filter(Boolean).join('\n');
+  if (!combined) return [];
+
+  if (!cachedKeywordMap || !cachedKeywordRegex) {
+    const symbols = getCachedSymbolsLight();
+    const map = new Map<string, { title: string; slug: string }>();
+
+    for (const s of symbols) {
+      const kws = buildLinkKeywords(s);
+      for (const kw of kws) {
+        if (!map.has(kw)) {
+          map.set(kw, s);
+        }
+      }
+    }
+
+    const escapeRegExp = (str: string) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = Array.from(map.keys())
+      .sort((a, b) => b.length - a.length)
+      .map(escapeRegExp)
+      .join('|');
+
+    cachedKeywordMap = map;
+    cachedKeywordRegex = pattern
+      ? new RegExp(`(?<![\\w\\u00C0-\\u024F])(${pattern})(?![\\w\\u00C0-\\u024F])`, 'gi')
+      : null;
+  }
+
+  if (!cachedKeywordRegex || !cachedKeywordMap) return [];
+
+  const matched = new Map<string, { title: string; slug: string }>();
+  const regex = new RegExp(cachedKeywordRegex.source, 'gi');
+  let match: RegExpExecArray | null;
+
+  while ((match = regex.exec(combined)) !== null) {
+    const key = match[0].toLowerCase();
+    const symbol = cachedKeywordMap.get(key);
+    if (!symbol || symbol.slug === currentSlug || matched.has(symbol.slug)) {
+      continue;
+    }
+    matched.set(symbol.slug, symbol);
+    if (matched.size >= maxCount) break;
+  }
+
+  return Array.from(matched.values()).sort((a, b) => b.title.length - a.title.length);
 }
 
 export function getSearchableSymbols(): DreamSymbol[] {

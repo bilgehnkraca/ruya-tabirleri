@@ -43,3 +43,6 @@ content/symbols/searchable-symbols.json
 # google indexing api
 service-account.json
 scripts/indexing-state.json
+
+# macOS exFAT AppleDouble metadata files
+._*
