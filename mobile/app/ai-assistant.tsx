@@ -19,7 +19,12 @@ const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL || 'https://www.ruyaso
 const AI_ENDPOINT = `${API_BASE_URL}/api/ai`;
 
 // AdMob ID (env'den okunur, fallback sadece dev için)
-const adUnitId = process.env.EXPO_PUBLIC_ADMOB_REWARDED_ID || (__DEV__ ? TestIds.REWARDED : '');
+const adUnitId = __DEV__
+  ? TestIds.REWARDED
+  : (Platform.select({
+      ios: process.env.EXPO_PUBLIC_ADMOB_REWARDED_ID,
+      android: process.env.EXPO_PUBLIC_ADMOB_REWARDED_ID_ANDROID,
+    }) || '');
 
 // AsyncStorage key for message count (bypass önlemi)
 const MESSAGE_COUNT_KEY = '@ai_message_count';

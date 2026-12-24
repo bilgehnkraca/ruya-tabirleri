@@ -47,3 +47,7 @@ scripts/indexing-state.json
 
 # macOS exFAT AppleDouble metadata files
 ._*
+
+# store assets
+appstore-screenshots/
+playstore-assets/

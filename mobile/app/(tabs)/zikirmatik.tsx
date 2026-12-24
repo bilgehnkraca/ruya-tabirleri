@@ -1,9 +1,17 @@
 import React, { useState, useEffect } from 'react';
-import { StyleSheet, View, Text, TouchableOpacity, Dimensions, Alert, ScrollView, SafeAreaView, Pressable } from 'react-native';
+import { StyleSheet, View, Text, TouchableOpacity, Dimensions, Alert, ScrollView, SafeAreaView, Pressable, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
 import { useTabInterstitialAd } from '../../hooks/useTabInterstitialAd';
-import { sendMessage, watchEvents } from 'react-native-watch-connectivity';
+
+let watchModule: { sendMessage?: any; watchEvents?: any } | null = null;
+if (Platform.OS === 'ios') {
+  try {
+    watchModule = require('react-native-watch-connectivity');
+  } catch {
+    watchModule = null;
+  }
+}
 
 const GOLD = '#fbbf24';
 const BLACK = '#000000';
@@ -14,8 +22,9 @@ const { width } = Dimensions.get('window');
 const CIRCLE_SIZE = Math.min(width * 0.60, 236);
 
 const safeSendMessage = (msg: any) => {
+  if (Platform.OS !== 'ios' || !watchModule?.sendMessage) return;
   try {
-    sendMessage(msg, () => {}, (err: any) => console.log('Watch sync error:', err));
+    watchModule.sendMessage(msg, () => {}, (err: any) => console.log('Watch sync error:', err));
   } catch (err) {
     console.log('Watch sync error:', err);
   }
@@ -124,6 +133,7 @@ export default function ZikirmatikScreen() {
   }, []);
 
   useEffect(() => {
+    if (Platform.OS !== 'ios' || !watchModule?.watchEvents) return;
     const handleWatchEvent = (message: any) => {
       console.log('WATCH_SYNC [RN]: Received message from watch ->', message);
       if (message.type === 'INCREMENT') {
@@ -154,7 +164,7 @@ export default function ZikirmatikScreen() {
       }
     };
 
-    const messageListener = watchEvents.addListener('message', handleWatchEvent);
+    const messageListener = watchModule.watchEvents.addListener('message', handleWatchEvent);
 
     return () => {
       if (typeof messageListener === 'function') {

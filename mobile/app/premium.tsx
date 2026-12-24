@@ -26,6 +26,7 @@ const EMERALD = '#10b981';
 
 const TERMS_URL = 'https://www.ruyasozlugunuz.com/kullanim-kosullari';
 const PRIVACY_URL = 'https://www.ruyasozlugunuz.com/gizlilik-politikasi';
+const isIOS = Platform.OS === 'ios';
 
 export default function PremiumScreen() {
   const router = useRouter();
@@ -51,8 +52,10 @@ export default function PremiumScreen() {
     },
     {
       icon: 'clock',
-      title: 'Apple Watch Zikirmatik Desteği',
-      desc: 'Bileğinizden zikir çekin ve ibadet düzeninizi kolayca takip edin.',
+      title: isIOS ? 'Apple Watch Zikirmatik Desteği' : 'Gelişmiş Zikirmatik & İbadet Takibi',
+      desc: isIOS
+        ? 'Bileğinizden zikir çekin ve ibadet düzeninizi kolayca takip edin.'
+        : 'Günlük zikir hedeflerinizi ve ibadet düzeninizi kesintisiz takip edin.',
     },
     {
       icon: 'mosque',
@@ -77,7 +80,7 @@ export default function PremiumScreen() {
         setSelectedPlan('monthly');
       }
     } catch {
-      setOfferingsError('App Store bağlantısı kurulamadı. Lütfen internet bağlantınızı kontrol edin.');
+      setOfferingsError(`${isIOS ? 'App Store' : 'Google Play'} bağlantısı kurulamadı. Lütfen internet bağlantınızı kontrol edin.`);
     } finally {
       setIsLoadingOfferings(false);
     }
@@ -144,7 +147,7 @@ export default function PremiumScreen() {
       } else {
         Alert.alert(
           'Abonelik Bulunamadı',
-          'Bu Apple hesabına bağlı aktif bir PRO aboneliği bulunamadı.'
+          `Bu ${isIOS ? 'Apple' : 'Google Play'} hesabına bağlı aktif bir PRO aboneliği bulunamadı.`
         );
       }
     } catch (e: any) {
@@ -224,7 +227,7 @@ export default function PremiumScreen() {
         {isLoadingOfferings ? (
           <View style={styles.loadingBox}>
             <ActivityIndicator size="small" color={GOLD} />
-            <Text style={styles.loadingText}>App Store paketleri yükleniyor...</Text>
+            <Text style={styles.loadingText}>{isIOS ? 'App Store' : 'Google Play'} paketleri yükleniyor...</Text>
           </View>
         ) : offeringsError ? (
           <View style={styles.errorBox}>
@@ -332,7 +335,9 @@ export default function PremiumScreen() {
 
         {/* Mandatory Auto-Renewable Subscription Disclosures */}
         <Text style={styles.termsText}>
-          Ödeme, satın alma onayında Apple ID hesabınızdan tahsil edilir. Abonelik, mevcut dönemin bitiminden en az 24 saat önce iptal edilmediği sürece otomatik olarak yenilenir. Yenileme ücreti, dönemin bitiminden 24 saat önce hesabınızdan tahsil edilir. Aboneliğinizi App Store Hesap Ayarları bölümünden yönetebilir veya iptal edebilirsiniz.
+          {isIOS
+            ? 'Ödeme, satın alma onayında Apple ID hesabınızdan tahsil edilir. Abonelik, mevcut dönemin bitiminden en az 24 saat önce iptal edilmediği sürece otomatik olarak yenilenir. Yenileme ücreti, dönemin bitiminden 24 saat önce hesabınızdan tahsil edilir. Aboneliğinizi App Store Hesap Ayarları bölümünden yönetebilir veya iptal edebilirsiniz.'
+            : 'Ödeme, satın alma onayında Google Play hesabınızdan tahsil edilir. Abonelik, mevcut dönemin bitiminden en az 24 saat önce iptal edilmediği sürece otomatik olarak yenilenir. Aboneliğinizi Google Play → Ödemeler ve abonelikler bölümünden yönetebilir veya iptal edebilirsiniz.'}
         </Text>
 
         {/* Legal Links */}

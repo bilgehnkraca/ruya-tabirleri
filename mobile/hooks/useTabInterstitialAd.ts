@@ -1,9 +1,15 @@
 import { useEffect, useRef, useCallback } from 'react';
+import { Platform } from 'react-native';
 import { InterstitialAd, AdEventType, TestIds } from 'react-native-google-mobile-ads';
 import { useFocusEffect } from 'expo-router';
 import { getTrackingGranted, useProStatus } from '../utils/proStatus';
 
-const adUnitId = __DEV__ ? TestIds.INTERSTITIAL : (process.env.EXPO_PUBLIC_ADMOB_INTERSTITIAL_ID || '');
+const adUnitId = __DEV__
+  ? TestIds.INTERSTITIAL
+  : (Platform.select({
+      ios: process.env.EXPO_PUBLIC_ADMOB_INTERSTITIAL_ID,
+      android: process.env.EXPO_PUBLIC_ADMOB_INTERSTITIAL_ID_ANDROID,
+    }) || '');
 
 export function useTabInterstitialAd() {
   const { isPro, isLoading } = useProStatus();
